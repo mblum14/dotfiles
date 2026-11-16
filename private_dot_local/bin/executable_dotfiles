@@ -3,6 +3,15 @@ source "${BASH_SOURCE%/*}/lib/log.sh"
 
 DOTFILES_DIR="${HOME}/.local/share/chezmoi"
 
-tmux rename-window "dotfiles"
-tmux rename-session "home"
-cd "${DOTFILES_DIR}" || (log::err "Unable to find ${DOTFILES_DIR}" && exit 1)
+if ! tmux has-session -t '=home' 2>/dev/null; then
+  tmux new-session -d -s "home" -n "dotfiles" -c "${DOTFILES_DIR}" || exit 1
+elif ! tmux has-session -t '=home:=dotfiles' 2>/dev/null; then
+  tmux new-window -t '=home:' -n "dotfiles" -c "${DOTFILES_DIR}" || exit 1
+fi
+
+tmux select-window -t '=home:=dotfiles' || exit 1
+if [[ -n "${TMUX:-}" ]]; then
+  tmux switch-client -t '=home'
+else
+  tmux attach-session -t '=home'
+fi
