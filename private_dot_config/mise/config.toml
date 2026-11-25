@@ -1,5 +1,5 @@
 [tools]
-go = "1.25"
+go = "1.27"
 node = { version = "24", postinstall = "npm install -g @openai/codex neovim typescript yarn pnpm terminal-image-cli @earendil-works/pi-coding-agent" }
 python = { version = "3.12", postinstall = "python -m pip install aws-sso-util awsume cookiecutter ensurepath neovim pynvim" }
 java = "openjdk-25"
