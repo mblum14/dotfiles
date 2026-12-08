@@ -50,6 +50,7 @@ packages:
     - tree-sitter
     - tree-sitter-cli
     - viu
+    - watch
     - wget
   casks:
     - font-jetbrains-mono-nerd-font
