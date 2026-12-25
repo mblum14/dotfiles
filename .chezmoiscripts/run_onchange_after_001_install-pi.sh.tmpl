@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# Reapply when the mise tool version changes: {{ include "private_dot_config/mise/config.toml" | sha256sum }}
+cd {{ .chezmoi.destDir | quote }}
+export MISE_GLOBAL_CONFIG_FILE="$PWD/.config/mise/config.toml"
+agent_dir="$PWD/.pi/agent"
+tool=aqua:earendil-works/pi
+
+mise install node
+mise install "$tool"
+pi=$(mise which pi --tool "$tool")
+
+for source in{{ range .pi.packages }} {{ . | quote }}{{ end }}; do
+  if [[ "$source" == git:github.com/*@* ]]; then
+    checkout="$agent_dir/git/${source#git:}"
+    checkout="${checkout%@*}"
+    if [[ -d "$checkout" ]]; then
+      head=$(git -C "$checkout" rev-parse HEAD)
+      changes=$(git -C "$checkout" status --porcelain --untracked-files=no)
+      if [[ "$head" != "${source##*@}" && -n "$changes" ]]; then
+        printf 'Cannot update Pi package with local changes: %s\n' "$checkout" >&2
+        exit 1
+      fi
+    fi
+  fi
+  mise exec -- "$pi" --agent-dir "$agent_dir" install "$source"
+done

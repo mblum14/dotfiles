@@ -1,6 +1,7 @@
 [tools]
+"aqua:earendil-works/pi" = "1.11.0"
 go = "1.27"
-node = { version = "24", postinstall = "npm install -g @openai/codex neovim typescript yarn pnpm terminal-image-cli @earendil-works/pi-coding-agent" }
+node = { version = "24", postinstall = "npm install -g @openai/codex neovim typescript yarn pnpm terminal-image-cli" }
 python = { version = "3.12", postinstall = "python -m pip install aws-sso-util awsume cookiecutter ensurepath neovim pynvim" }
 java = "openjdk-25"
 ruby = "4"

@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+export PI_TEST_ROOT
+PI_TEST_ROOT=$(mktemp -d)
+trap 'rm -rf "$PI_TEST_ROOT"' EXIT
+export HOME="$PI_TEST_ROOT/home" XDG_CONFIG_HOME="$PI_TEST_ROOT/home/.config"
+export XDG_DATA_HOME="$PI_TEST_ROOT/data" XDG_CACHE_HOME="$PI_TEST_ROOT/cache"
+export PATH="$PI_TEST_ROOT/bin:$PATH"
+source_dir="$PI_TEST_ROOT/source"
+agent="$HOME/.pi/agent"
+mkdir -p "$source_dir/"{.chezmoiscripts,.chezmoidata,private_dot_config/mise,private_dot_pi/agent} \
+    "$PI_TEST_ROOT/"{bin,managed/bin,project/.pi} "$agent/sessions"
+cp "$repo"/.chezmoiscripts/run_onchange_after_*install-pi.sh.tmpl "$source_dir/.chezmoiscripts/"
+cp "$repo/private_dot_config/mise/config.toml" "$source_dir/private_dot_config/mise/"
+cp "$repo/private_dot_pi/agent/modify_settings.json" "$source_dir/private_dot_pi/agent/"
+
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+apply() {
+    chezmoi --source "$source_dir" --destination "$HOME" --config "$PI_TEST_ROOT/chezmoi.toml" \
+        --persistent-state "$PI_TEST_ROOT/chezmoi-state" apply --no-tty > "$PI_TEST_ROOT/apply.log" 2>&1
+}
+
+fixture_checkout="$agent/git/github.com/example/pi-fixture"
+mkdir -p "$fixture_checkout"
+git -C "$fixture_checkout" init -q
+printf 'original\n' > "$fixture_checkout/fixture"
+git -C "$fixture_checkout" add fixture
+git -C "$fixture_checkout" -c user.name=Test -c user.email=test@example.org commit -qm original
+head=$(git -C "$fixture_checkout" rev-parse HEAD)
+configure() {
+    printf 'pi:\n  packages:\n    - npm:pi-fixture@%s\n    - git:github.com/example/pi-fixture@%s\n' "$1" "$2" > "$source_dir/.chezmoidata/pi.yaml"
+}
+configure 1.0.0 "$head"
+
+printf '%s\n' '{"lastChangelogVersion":"1.0.0","extensionChangelogVersions":{"test":"1.0.1"}}' > "$agent/settings.json"
+for path in "$agent/auth.json" "$agent/trust.json" "$agent/sessions/fixture" "$PI_TEST_ROOT/project/.pi/settings.json"; do
+    printf 'keep me\n' > "$path"
+done
+
+# Exercise real chezmoi ordering and retry behavior without registry or GitHub calls.
+cat > "$PI_TEST_ROOT/bin/mise" <<'MISE'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$*" in
+    'install node') ;;
+    'install aqua:earendil-works/pi')
+        grep -Fq '"aqua:earendil-works/pi" = "1.11.0"' "$HOME/.config/mise/config.toml"
+        ;;
+    'which pi --tool aqua:earendil-works/pi') printf '%s\n' "$PI_TEST_ROOT/managed/bin/pi" ;;
+    'exec -- '*) shift 2; exec "$@" ;;
+    *) exit 2 ;;
+esac
+MISE
+printf '#!/usr/bin/env bash\nexit 77\n' > "$PI_TEST_ROOT/bin/pi"
+cat > "$PI_TEST_ROOT/managed/bin/pi" <<'PI'
+#!/usr/bin/env bash
+set -euo pipefail
+agent="$HOME/.pi/agent"
+[[ "$1" = --agent-dir && "$2" = "$agent" && "$3" = install && $# = 4 ]]
+grep -Fq "\"$4\"" "$agent/settings.json"
+printf '%s\n' "$4" >> "$PI_TEST_ROOT/package-calls"
+if [[ "$4" = npm:pi-fixture@* ]]; then
+    [[ ! -e "$PI_TEST_ROOT/fail-install" ]] || exit 23
+    mkdir -p "$agent/npm/node_modules/pi-fixture"
+    printf '{"version":"%s"}\n' "${4##*@}" > "$agent/npm/node_modules/pi-fixture/package.json"
+fi
+PI
+chmod +x "$PI_TEST_ROOT/bin/"{mise,pi} "$PI_TEST_ROOT/managed/bin/pi"
+cat > "$source_dir/.chezmoiscripts/run_onchange_after_install-krew.sh" <<'INSTALL_KREW'
+#!/usr/bin/env bash
+test -f "$HOME/.pi/agent/npm/node_modules/pi-fixture/package.json"
+INSTALL_KREW
+
+cd "$PI_TEST_ROOT/project"
+apply || fail "first apply failed (see installer output): $(< "$PI_TEST_ROOT/apply.log")"
+manifest="$agent/npm/node_modules/pi-fixture/package.json"
+grep -Fqs '"version":"1.0.0"' "$manifest" || fail 'first apply did not install the pinned package'
+jq -e '.lastChangelogVersion == "1.0.0" and .extensionChangelogVersions.test == "1.0.1" and .theme == "system" and (.packages | length == 2)' \
+    "$agent/settings.json" > /dev/null || fail 'settings were not updated while preserving changelog state'
+for path in "$agent/auth.json" "$agent/trust.json" "$agent/sessions/fixture" "$PI_TEST_ROOT/project/.pi/settings.json"; do
+    [[ $(< "$path") = 'keep me' ]] || fail "local state changed: $path"
+done
+jq '.lastChangelogVersion = "1.0.2"' "$agent/settings.json" > "$agent/settings.new"
+mv "$agent/settings.new" "$agent/settings.json"
+apply || fail "unchanged apply failed: $(< "$PI_TEST_ROOT/apply.log")"
+[[ $(wc -l < "$PI_TEST_ROOT/package-calls") -eq 2 ]] || fail 'unchanged apply ran the installer'
+
+configure 2.0.0 "$head"
+touch "$PI_TEST_ROOT/fail-install"
+if apply; then fail 'package installation failure was swallowed'; fi
+rm "$PI_TEST_ROOT/fail-install"
+apply || fail "failed install was not retried: $(< "$PI_TEST_ROOT/apply.log")"
+grep -Fq '"version":"2.0.0"' "$manifest" || fail 'pinned upgrade did not reach disk'
+jq -e '.lastChangelogVersion == "1.0.2"' "$agent/settings.json" > /dev/null || fail 'upgrade reset changelog state'
+
+configure 2.0.0 1111111111111111111111111111111111111111
+printf 'local edit\n' > "$fixture_checkout/fixture"
+if apply; then fail 'dirty Git package permitted a ref change'; fi
+[[ $(< "$fixture_checkout/fixture") = 'local edit' ]] || fail 'dirty Git package was overwritten'
+printf 'Pi bootstrap checks passed\n'
