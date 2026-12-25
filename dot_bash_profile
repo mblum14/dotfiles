@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 
 export BASH_SILENCE_DEPRECATION_WARNING=1
+export PNPM_HOME='/Users/michael.blumberg/Library/pnpm'
 
-PATH="/opt/homebrew/bin":$PATH                    # homebrew
-PATH="${HOME}/.cargo/bin":$PATH                   # rust
-PATH="${GOPATH}/bin:$PATH"                        # golang
-PATH="${GOROOT}/bin:$PATH"                        # golang
-export PATH="${KREW_ROOT:-$HOME/.krew}/bin:$PATH" # krew
-PATH=${HOME}/.local/bin:$PATH                     # local scripts
-PATH="/opt/local/bin:/opt/local/sbin:$PATH"       # macports
+PATH="/opt/homebrew/bin":$PATH              # homebrew
+PATH="${HOME}/.cargo/bin":$PATH             # rust
+PATH="${GOPATH}/bin:$PATH"                  # golang
+PATH="${GOROOT}/bin:$PATH"                  # golang
+PATH="$PNPM_HOME/bin:$PATH"                 # pnpm
+PATH="${KREW_ROOT:-$HOME/.krew}/bin:$PATH"  # krew
+PATH=${HOME}/.local/bin:$PATH               # local scripts
+PATH="/opt/local/bin:/opt/local/sbin:$PATH" # macports
 
 export GOPATH="${HOME}/.go"
 GOROOT="$("$(brew --prefix)/bin/brew" --prefix golang)/libexec"
