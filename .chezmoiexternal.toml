@@ -1,0 +1,4 @@
+[".pi/agent/skills/unslop/SKILL.md"]
+    type = "file"
+    url = "https://raw.githubusercontent.com/cursor/plugins/99559f2f52047978602ef365589275831e76af07/pstack/skills/unslop/SKILL.md"
+    checksum.sha256 = "181883e539caec8258ec9129e3ba5f133409144a2cbf2aa361158ab94cfc3441"

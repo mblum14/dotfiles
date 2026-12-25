@@ -25,5 +25,9 @@ for source in{{ range .pi.packages }} {{ . | quote }}{{ end }}; do
       fi
     fi
   fi
-  mise exec -- "$pi" --agent-dir "$agent_dir" install "$source"
+  MISE_ACTIVATE_AGGRESSIVE=1 mise exec node -- "$pi" --agent-dir "$agent_dir" install "$source"
 done
+
+if [[ ! -f .agents/skills/publishing-horizon-metrics/SKILL.md ]]; then
+  printf '%s\n' 'Private Pi skill publishing-horizon-metrics not installed; set piHorizonSkillPath in your local chezmoi config to enable it.' >&2
+fi

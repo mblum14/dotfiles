@@ -15,6 +15,9 @@ mkdir -p "$source_dir/"{.chezmoiscripts,.chezmoidata,private_dot_config/mise,pri
 cp "$repo"/.chezmoiscripts/run_onchange_after_*install-pi.sh.tmpl "$source_dir/.chezmoiscripts/"
 cp "$repo/private_dot_config/mise/config.toml" "$source_dir/private_dot_config/mise/"
 cp "$repo/private_dot_pi/agent/modify_settings.json" "$source_dir/private_dot_pi/agent/"
+for entry in .chezmoiignore .chezmoiexternal.toml private_dot_agents private_dot_pi/agent/skills; do
+    [[ ! -e "$repo/$entry" ]] || cp -R "$repo/$entry" "$source_dir/${entry%"${entry##*/}"}"
+done
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 apply() {
@@ -49,7 +52,7 @@ case "$*" in
         grep -Fq '"aqua:earendil-works/pi" = "1.11.0"' "$HOME/.config/mise/config.toml"
         ;;
     'which pi --tool aqua:earendil-works/pi') printf '%s\n' "$PI_TEST_ROOT/managed/bin/pi" ;;
-    'exec -- '*) shift 2; exec "$@" ;;
+    'exec node -- '*) shift 3; exec "$@" ;;
     *) exit 2 ;;
 esac
 MISE
@@ -75,6 +78,7 @@ INSTALL_KREW
 
 cd "$PI_TEST_ROOT/project"
 apply || fail "first apply failed (see installer output): $(< "$PI_TEST_ROOT/apply.log")"
+grep -Fq 'set piHorizonSkillPath' "$PI_TEST_ROOT/apply.log" || fail 'missing private skill setup guidance'
 manifest="$agent/npm/node_modules/pi-fixture/package.json"
 grep -Fqs '"version":"1.0.0"' "$manifest" || fail 'first apply did not install the pinned package'
 jq -e '.lastChangelogVersion == "1.0.0" and .extensionChangelogVersions.test == "1.0.1" and .theme == "system" and (.packages | length == 2)' \
@@ -99,4 +103,34 @@ configure 2.0.0 1111111111111111111111111111111111111111
 printf 'local edit\n' > "$fixture_checkout/fixture"
 if apply; then fail 'dirty Git package permitted a ref change'; fi
 [[ $(< "$fixture_checkout/fixture") = 'local edit' ]] || fail 'dirty Git package was overwritten'
+
+configure 2.0.0 "$head"
+for skill in api-security-best-practices clean-code cloud-design-patterns docker-expert find-skills \
+    golang-code-style golang-design-patterns jira-integration python-design-patterns; do
+    [[ -f "$HOME/.agents/skills/$skill/SKILL.md" ]] || fail "missing public skill $skill"
+done
+for path in cloud-design-patterns/references/architecture-design.md golang-code-style/references/details.md \
+    golang-design-patterns/references/ddd.md python-design-patterns/references/details.md; do
+    [[ -f "$HOME/.agents/skills/$path" ]] || fail "missing skill supporting file $path"
+done
+for skill in find-skills jira-integration; do
+    [[ -L "$agent/skills/$skill" && -f "$agent/skills/$skill/SKILL.md" ]] || fail "broken $skill alias"
+done
+[[ $(shasum -a 256 < "$agent/skills/unslop/SKILL.md") == 181883e539caec8258ec9129e3ba5f133409144a2cbf2aa361158ab94cfc3441* ]] \
+    || fail 'standalone unslop differs from the installed version'
+private_skill="$HOME/.agents/skills/publishing-horizon-metrics"
+[[ ! -e "$private_skill" && ! -L "$private_skill" ]] || fail 'unexpected private skill on a fresh machine'
+mkdir -p "$private_skill"
+printf 'existing private skill\n' > "$private_skill/SKILL.md"
+apply || fail 'apply with an existing private skill failed'
+[[ $(< "$private_skill/SKILL.md") = 'existing private skill' ]] || fail 'local private skill was changed'
+fixture_skill="$PI_TEST_ROOT/skill-checkout"
+mkdir "$fixture_skill"
+printf 'checkout private skill\n' > "$fixture_skill/SKILL.md"
+printf '[data]\npiHorizonSkillPath = "%s"\n' "$fixture_skill" > "$PI_TEST_ROOT/chezmoi.toml"
+apply || fail 'apply with an existing private skill and opt-in failed'
+[[ ! -L "$private_skill" ]] || fail 'existing private skill directory was replaced'
+mv "$private_skill" "$PI_TEST_ROOT/previous-skill"
+apply || fail "apply with a private skill checkout failed: $(< "$PI_TEST_ROOT/apply.log")"
+[[ -L "$private_skill" && $(< "$private_skill/SKILL.md") = 'checkout private skill' ]] || fail 'private skill checkout was not linked'
 printf 'Pi bootstrap checks passed\n'

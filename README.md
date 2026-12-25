@@ -38,3 +38,23 @@ export PATH="/opt/homebrew/bin:$PATH"
 /opt/homebrew/bin/chezmoi apply
 
 ```
+
+## Update Pi
+
+Run `chezmoi update` to pull and apply the Pi versions recorded in this repo. On a new machine, `chezmoi apply` installs them too. Mise installs the pinned Pi binary; Pi installs its pinned user packages. No separate `pi update` is needed.
+
+- Bump the Pi version in [`private_dot_config/mise/config.toml`](private_dot_config/mise/config.toml).
+- Bump npm versions or Git commits in [`.chezmoidata/pi.yaml`](.chezmoidata/pi.yaml).
+- See [standalone skill sources](docs/pi-skills/README.md) to refresh a skill.
+
+Use `chezmoi apply` to test a local bump. Commit and push the bump so other machines can pick it up with `chezmoi update`. Use `mise which pi` and `pi list` to check what is selected. Sign in to your provider separately on a new machine. Credentials, trust decisions, sessions, and memory are not synced.
+
+### Optional private skill
+
+An existing `publishing-horizon-metrics` skill directory stays in place. To link it on a new machine, check out the skill separately and add its absolute path to the existing `[data]` section in your local `~/.config/chezmoi/chezmoi.toml`:
+
+```toml
+piHorizonSkillPath = "/absolute/path/to/skills/publishing-horizon-metrics"
+```
+
+Run `chezmoi apply` after setting the path. Leave it out on machines without access to the skill.

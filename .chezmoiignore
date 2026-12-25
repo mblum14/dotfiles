@@ -1,7 +1,11 @@
 lazy-lock.json
 README.adoc
 README.md
-docs/superpowers
+docs
+{{- $privateSkill := lstat (joinPath .chezmoi.destDir ".agents/skills/publishing-horizon-metrics") }}
+{{- if or (not (get . "piHorizonSkillPath")) (and $privateSkill $privateSkill.isDir) }}
+.agents/skills/publishing-horizon-metrics
+{{- end }}
 install
 dist
 bin

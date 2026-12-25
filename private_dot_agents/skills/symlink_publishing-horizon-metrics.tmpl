@@ -1,0 +1,7 @@
+{{- $path := get . "piHorizonSkillPath" -}}
+{{- if $path -}}
+  {{- if not (and (isAbs $path) (stat (joinPath $path "SKILL.md"))) -}}
+    {{- fail "piHorizonSkillPath must be an absolute path to a skill directory containing SKILL.md" -}}
+  {{- end -}}
+  {{- $path -}}
+{{- end -}}
