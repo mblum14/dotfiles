@@ -29,7 +29,8 @@ fixture_checkout="$agent/git/github.com/example/pi-fixture"
 mkdir -p "$fixture_checkout"
 git -C "$fixture_checkout" init -q
 printf 'original\n' > "$fixture_checkout/fixture"
-git -C "$fixture_checkout" add fixture
+printf '.local-config\n' > "$fixture_checkout/.gitignore"
+git -C "$fixture_checkout" add fixture .gitignore
 git -C "$fixture_checkout" -c user.name=Test -c user.email=test@example.org commit -qm original
 head=$(git -C "$fixture_checkout" rev-parse HEAD)
 configure() {
@@ -41,6 +42,7 @@ printf '%s\n' '{"lastChangelogVersion":"1.0.0","extensionChangelogVersions":{"te
 for path in "$agent/auth.json" "$agent/trust.json" "$agent/sessions/fixture" "$PI_TEST_ROOT/project/.pi/settings.json"; do
     printf 'keep me\n' > "$path"
 done
+printf '%s\n' '{"npmCommand":["exit-with-error-if-run"]}' > "$HOME/.pi/settings.json"
 
 # Exercise real chezmoi ordering and retry behavior without registry or GitHub calls.
 cat > "$PI_TEST_ROOT/bin/mise" <<'MISE'
@@ -61,7 +63,8 @@ cat > "$PI_TEST_ROOT/managed/bin/pi" <<'PI'
 #!/usr/bin/env bash
 set -euo pipefail
 agent="$HOME/.pi/agent"
-[[ "$1" = --agent-dir && "$2" = "$agent" && "$3" = install && $# = 4 ]]
+[[ "$1" = --agent-dir && "$2" = "$agent" && "$3" = install ]]
+[[ $# = 5 && "$5" = --no-approve ]] || { echo 'Pi install did not opt out of project settings' >&2; exit 11; }
 grep -Fq "\"$4\"" "$agent/settings.json"
 printf '%s\n' "$4" >> "$PI_TEST_ROOT/package-calls"
 if [[ "$4" = npm:pi-fixture@* ]]; then
@@ -86,6 +89,8 @@ jq -e '.lastChangelogVersion == "1.0.0" and .extensionChangelogVersions.test == 
 for path in "$agent/auth.json" "$agent/trust.json" "$agent/sessions/fixture" "$PI_TEST_ROOT/project/.pi/settings.json"; do
     [[ $(< "$path") = 'keep me' ]] || fail "local state changed: $path"
 done
+jq -e '.npmCommand == ["exit-with-error-if-run"]' "$HOME/.pi/settings.json" > /dev/null \
+    || fail 'destination project settings changed'
 jq '.lastChangelogVersion = "1.0.2"' "$agent/settings.json" > "$agent/settings.new"
 mv "$agent/settings.new" "$agent/settings.json"
 apply || fail "unchanged apply failed: $(< "$PI_TEST_ROOT/apply.log")"
@@ -103,8 +108,25 @@ configure 2.0.0 1111111111111111111111111111111111111111
 printf 'local edit\n' > "$fixture_checkout/fixture"
 if apply; then fail 'dirty Git package permitted a ref change'; fi
 [[ $(< "$fixture_checkout/fixture") = 'local edit' ]] || fail 'dirty Git package was overwritten'
+printf 'original\n' > "$fixture_checkout/fixture"
+for file in note.txt .local-config; do
+    printf 'keep me\n' > "$fixture_checkout/$file"
+    if apply; then fail "Git pin change permitted local file $file to be cleaned"; fi
+    [[ $(< "$fixture_checkout/$file") = 'keep me' ]] || fail "local file $file changed"
+    rm "$fixture_checkout/$file"
+done
 
-configure 2.0.0 "$head"
+configure 3.0.0 "$head"
+marker="$(dirname "$fixture_checkout")/.pi-fixture.pi-update-incomplete"
+touch "$marker" "$fixture_checkout/.local-config"
+if apply; then fail 'incomplete Git install would clean an ignored file even with no ref change'; fi
+[[ -f "$fixture_checkout/.local-config" ]] || fail 'incomplete Git install deleted an ignored file'
+rm "$fixture_checkout/.local-config"
+touch "$fixture_checkout/package-lock.json"
+mkdir "$fixture_checkout/node_modules"
+touch "$fixture_checkout/node_modules/package.json"
+apply || fail "generated npm files blocked Git repair: $(< "$PI_TEST_ROOT/apply.log")"
+rm "$marker"
 for skill in api-security-best-practices clean-code cloud-design-patterns docker-expert find-skills \
     golang-code-style golang-design-patterns jira-integration python-design-patterns; do
     [[ -f "$HOME/.agents/skills/$skill/SKILL.md" ]] || fail "missing public skill $skill"
@@ -133,4 +155,7 @@ apply || fail 'apply with an existing private skill and opt-in failed'
 mv "$private_skill" "$PI_TEST_ROOT/previous-skill"
 apply || fail "apply with a private skill checkout failed: $(< "$PI_TEST_ROOT/apply.log")"
 [[ -L "$private_skill" && $(< "$private_skill/SKILL.md") = 'checkout private skill' ]] || fail 'private skill checkout was not linked'
+printf '[data]\npiHorizonSkillPath = "%s/./publishing-horizon-metrics"\n' "${private_skill%/*}" > "$PI_TEST_ROOT/chezmoi.toml"
+if apply; then fail 'private skill link was accepted as its own target'; fi
+[[ $(readlink "$private_skill") = "$fixture_skill" ]] || fail 'existing private skill link was changed'
 printf 'Pi bootstrap checks passed\n'
